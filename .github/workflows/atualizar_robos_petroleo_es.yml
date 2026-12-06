@@ -1,95 +1,21 @@
-name: Atualizar Robôs Petróleo e Gás ES (ANP + Findes)
-
-on:
-  # Executa toda quarta-feira às 08h30 (Brasília = 11h30 UTC)
-  schedule:
-    - cron: '30 11 * * 3'
-
-  # Permite disparar manualmente escolhendo todos os robôs ou apenas um isolado
-  workflow_dispatch:
-    inputs:
-      robo_alvo:
-        description: 'Qual robô executar?'
-        required: true
-        default: 'todos'
-        type: choice
-        options:
-          - todos
-          - robo1_producao_es
-          - robo2_royalties_es
-          - robo3_exploracao_contratos_es
-          - robo4_precos_combustiveis_es
-          - robo5_findes_petroleo
-      modo_execucao:
-        description: 'Modo de execução'
-        required: true
-        default: 'historico_completo'
-        type: choice
-        options:
-          - historico_completo
-          - mensal
-          - apenas_tabular
-          - teste_rapido
-
-permissions:
-  contents: write
-
-jobs:
-  executar-robos-petroleo:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: 1. Checkout do repositório
-        uses: actions/checkout@v4
-
-      - name: 2. Configurar Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: 3. Instalar dependências
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests beautifulsoup4 pdfplumber pypdf pandas openpyxl
-
-      - name: 4. Robô 1 - Produção Mensal Petróleo e Gás ES (Onshore/Offshore, Empresa, Campo, Poço)
-        if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo1_producao_es' }}
+# ... existing code ...
+      - name: 10. Robô 7 - Cadastro de Postos de Combustíveis e Revendedores GLP ES
+        if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo7_revenda_postos_es' }}
         env:
           MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'historico_completo' }}
-        run: python robo1_anp_producao_es.py
+        run: python robo7_anp_revenda_postos_es.py
 
-      - name: 5. Robô 2 - Royalties e Participação Especial ES (Estado e Municípios)
-        if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo2_royalties_es' }}
-        env:
-          MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'historico_completo' }}
-        run: python robo2_anp_royalties_es.py
+      - name: 11. Consolidar todos os datasets em JSON único
+        run: python consolidar_petroleo_es.py
 
-      - name: 6. Robô 3 - Exploração, Reservas, Contratos E&P e Oferta Permanente ES
-        if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo3_exploracao_contratos_es' }}
-        env:
-          MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'historico_completo' }}
-        run: python robo3_anp_exploracao_contratos_es.py
-
-      - name: 7. Robô 4 - Série Histórica de Preços de Combustíveis e GLP ES
-        if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo4_precos_combustiveis_es' }}
-        env:
-          MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'mensal' }}
-        run: python robo4_anp_precos_combustiveis_es.py
-
-      - name: 8. Robô 5 - Anuário do Petróleo Findes (Investimentos Confirmados ES)
-        if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo5_findes_petroleo' }}
-        env:
-          MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'historico_completo' }}
-        run: python robo5_findes_anuario_petroleo.py
-
-      - name: 9. Publicar dados atualizados no GitHub
+      - name: 12. Publicar dados atualizados no GitHub
         run: |
           mkdir -p dados
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add -A dados/
-          git diff --quiet && git diff --staged --quiet || (git commit -m "chore(petroleo-es): atualizar datasets dos robôs ANP/Findes" && git push)
+          git diff --quiet && git diff --staged --quiet || (git commit -m "chore(petroleo-es): atualizar datasets e consolidado ANP/Findes" && git push)
 
-      - name: 10. Verificar falhas dos robôs
+      - name: 13. Verificar falhas dos robôs
         if: failure()
         run: exit 1
