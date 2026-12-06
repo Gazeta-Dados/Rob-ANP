@@ -96,27 +96,19 @@ jobs:
           MODO_EXECUCAO: ${{ inputs.modo_execucao || 'mensal' }}
         run: python robo4_anp_precos_combustiveis_es.py
 
-      - name: "8. Robô 5 - Anuário do Petróleo Findes (Investimentos Confirmados ES)"
-        id: robo5
-        if: ${{ env.ROBO_ALVO == 'todos' || env.ROBO_ALVO == 'robo5_findes_petroleo' }}
-        continue-on-error: true
-        env:
-          MODO_EXECUCAO: ${{ inputs.modo_execucao || 'historico_completo' }}
-        run: python robo5_findes_anuario_petroleo.py
+    - name: 8. Robô 5 - Anuário do Petróleo Findes (Investimentos Confirmados ES)
+    if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo5_findes_petroleo' }}
+    env:
+      MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'historico_completo' }}
+    run: python robo5_findes_anuario_petroleo.py
 
-      - name: "9. Publicar dados atualizados no GitHub"
-        if: ${{ always() }}
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add dados/
-          if git diff --staged --quiet; then
-            echo "Nenhuma alteração nos dados. Nada a publicar."
-            exit 0
-          fi
-          git commit -m "chore(petroleo-es): atualizar datasets dos robôs ANP/Findes"
-          git pull --rebase --autostash
-          git push
+  - name: 9. Publicar dados atualizados no GitHub
+    run: |
+      mkdir -p dados
+      git config --local user.email "github-actions[bot]@users.noreply.github.com"
+      git config --local user.name "github-actions[bot]"
+      git add -A dados/
+      git diff --quiet && git diff --staged --quiet || (git commit -m "chore(petroleo-es): atualizar datasets dos robôs ANP/Findes" && git push)
 
       - name: "10. Verificar falhas dos robôs"
         if: ${{ always() }}
