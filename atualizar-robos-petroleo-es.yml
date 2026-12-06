@@ -1,0 +1,134 @@
+name: Atualizar Robôs Petróleo e Gás ES (Fontes sem API)
+
+on:
+  # Executa toda quarta-feira às 08h30 (Brasília = 11h30 UTC)
+  schedule:
+    - cron: '30 11 * * 3'
+
+  # Permite disparar manualmente escolhendo todos os 5 robôs ou cada um isoladamente
+  workflow_dispatch:
+    inputs:
+      robo_alvo:
+        description: 'Qual robô executar?'
+        required: true
+        default: 'todos'
+        type: choice
+        options:
+          - todos
+          - robo1_producao
+          - robo2_royalties
+          - robo3_exploracao
+          - robo4_precos
+          - robo5_findes_petroleo
+      modo_execucao:
+        description: 'Modo de execução'
+        required: true
+        default: 'historico_completo'
+        type: choice
+        options:
+          - historico_completo
+          - mensal
+          - apenas_tabular
+          - teste_rapido
+
+permissions:
+  contents: write
+
+# Evita duas execuções simultâneas brigando pelo mesmo push
+concurrency:
+  group: robos-petroleo-es
+  cancel-in-progress: false
+
+env:
+  ROBO_ALVO: ${{ inputs.robo_alvo || 'todos' }}
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  executar-robos-petroleo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: "1. Checkout do repositório"
+        uses: actions/checkout@v4
+
+      - name: "2. Configurar Python"
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: "3. Instalar dependências"
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests beautifulsoup4 pdfplumber pypdf pandas openpyxl
+          mkdir -p dados
+
+      - name: "4. Robô 1 - Produção Mensal ES (Onshore/Offshore, Empresa, Campo, Poço)"
+        id: robo1
+        if: ${{ env.ROBO_ALVO == 'todos' || env.ROBO_ALVO == 'robo1_producao' }}
+        continue-on-error: true
+        env:
+          MODO_EXECUCAO: ${{ inputs.modo_execucao || 'historico_completo' }}
+        run: python robo1_anp_producao_es.py
+
+      - name: "5. Robô 2 - Royalties e Participação Especial ES"
+        id: robo2
+        if: ${{ env.ROBO_ALVO == 'todos' || env.ROBO_ALVO == 'robo2_royalties' }}
+        continue-on-error: true
+        env:
+          MODO_EXECUCAO: ${{ inputs.modo_execucao || 'historico_completo' }}
+        run: python robo2_anp_royalties_es.py
+
+      - name: "6. Robô 3 - Exploração, Reservas e Contratos E&P ES"
+        id: robo3
+        if: ${{ env.ROBO_ALVO == 'todos' || env.ROBO_ALVO == 'robo3_exploracao' }}
+        continue-on-error: true
+        env:
+          MODO_EXECUCAO: ${{ inputs.modo_execucao || 'historico_completo' }}
+        run: python robo3_anp_exploracao_contratos_es.py
+
+      - name: "7. Robô 4 - Preços de Combustíveis e GLP ES"
+        id: robo4
+        if: ${{ env.ROBO_ALVO == 'todos' || env.ROBO_ALVO == 'robo4_precos' }}
+        continue-on-error: true
+        env:
+          MODO_EXECUCAO: ${{ inputs.modo_execucao || 'mensal' }}
+        run: python robo4_anp_precos_combustiveis_es.py
+
+      - name: "8. Robô 5 - Anuário do Petróleo Findes (Investimentos Confirmados ES)"
+        id: robo5
+        if: ${{ env.ROBO_ALVO == 'todos' || env.ROBO_ALVO == 'robo5_findes_petroleo' }}
+        continue-on-error: true
+        env:
+          MODO_EXECUCAO: ${{ inputs.modo_execucao || 'historico_completo' }}
+        run: python robo5_findes_anuario_petroleo.py
+
+      - name: "9. Publicar dados atualizados no GitHub"
+        if: ${{ always() }}
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add dados/
+          if git diff --staged --quiet; then
+            echo "Nenhuma alteração nos dados. Nada a publicar."
+            exit 0
+          fi
+          git commit -m "chore(petroleo-es): atualizar datasets dos robôs ANP/Findes"
+          git pull --rebase --autostash
+          git push
+
+      - name: "10. Verificar falhas dos robôs"
+        if: ${{ always() }}
+        run: |
+          falhas=""
+          [ "${{ steps.robo1.outcome }}" = "failure" ] && falhas="$falhas robo1"
+          [ "${{ steps.robo2.outcome }}" = "failure" ] && falhas="$falhas robo2"
+          [ "${{ steps.robo3.outcome }}" = "failure" ] && falhas="$falhas robo3"
+          [ "${{ steps.robo4.outcome }}" = "failure" ] && falhas="$falhas robo4"
+          [ "${{ steps.robo5.outcome }}" = "failure" ] && falhas="$falhas robo5"
+          if [ -n "$falhas" ]; then
+            echo "::error::Robôs com falha:$falhas"
+            exit 1
+          fi
+          echo "Todos os robôs executados concluíram sem erro."
