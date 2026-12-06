@@ -1,21 +1,191 @@
-# ... existing code ...
-      - name: 10. Robô 7 - Cadastro de Postos de Combustíveis e Revendedores GLP ES
-        if: ${{ (github.event.inputs.robo_alvo || 'todos') == 'todos' || github.event.inputs.robo_alvo == 'robo7_revenda_postos_es' }}
-        env:
-          MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'historico_completo' }}
-        run: python robo7_anp_revenda_postos_es.py
+name: Atualizar Robôs Petróleo e Gás ES (ANP + Findes)
 
-      - name: 11. Consolidar todos os datasets em JSON único
-        run: python consolidar_petroleo_es.py
+on:
+  # Toda quarta-feira às 08h30 de Brasília (11h30 UTC)
+  schedule:
+    - cron: '30 11 * * 3'
 
-      - name: 12. Publicar dados atualizados no GitHub
+  # Permite disparar manualmente escolhendo todos os robôs ou apenas um isolado
+  workflow_dispatch:
+    inputs:
+      robo_alvo:
+        description: 'Qual robô executar?'
+        required: true
+        default: 'todos'
+        type: choice
+        options:
+          - todos
+          - robo1_producao_es
+          - robo2_royalties_es
+          - robo3_exploracao_contratos_es
+          - robo4_precos_combustiveis_es
+          - robo5_findes_petroleo
+          - robo7_revenda_postos_es
+      modo_execucao:
+        description: 'Modo de execução'
+        required: true
+        default: 'mensal'
+        type: choice
+        options:
+          - mensal
+          - historico_completo
+          - apenas_tabular
+          - teste_rapido
+
+permissions:
+  contents: write
+
+env:
+  # Execução agendada usa o modo leve; o histórico completo fica para quando rodar à mão
+  MODO_EXECUCAO: ${{ github.event_name == 'schedule' && 'mensal' || inputs.modo_execucao }}
+
+jobs:
+  executar-robos-petroleo:
+    name: Robôs Petróleo e Gás ES
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: 1. Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: 2. Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 3. Instalar dependências
         run: |
+          python -m pip install --upgrade pip
+          pip install requests beautifulsoup4 pdfplumber pypdf pandas openpyxl
           mkdir -p dados
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add -A dados/
-          git diff --quiet && git diff --staged --quiet || (git commit -m "chore(petroleo-es): atualizar datasets e consolidado ANP/Findes" && git push)
 
-      - name: 13. Verificar falhas dos robôs
-        if: failure()
-        run: exit 1
+      - name: 4. Robô 1 - Produção Mensal Petróleo e Gás ES (Onshore/Offshore, Empresa, Campo, Poço)
+        id: robo1
+        if: ${{ github.event_name == 'schedule' || inputs.robo_alvo == 'todos' || inputs.robo_alvo == 'robo1_producao_es' }}
+        continue-on-error: true   # se este robô falhar, os outros continuam e os dados são publicados
+        run: |
+          if [ ! -f robo1_anp_producao_es.py ]; then
+            echo "::warning::robo1_anp_producao_es.py não existe no repositório; robô pulado."
+            exit 0
+          fi
+          python robo1_anp_producao_es.py
+
+      - name: 5. Robô 2 - Royalties e Participação Especial ES (Estado e Municípios)
+        id: robo2
+        if: ${{ github.event_name == 'schedule' || inputs.robo_alvo == 'todos' || inputs.robo_alvo == 'robo2_royalties_es' }}
+        continue-on-error: true   # se este robô falhar, os outros continuam e os dados são publicados
+        run: |
+          if [ ! -f robo2_anp_royalties_es.py ]; then
+            echo "::warning::robo2_anp_royalties_es.py não existe no repositório; robô pulado."
+            exit 0
+          fi
+          python robo2_anp_royalties_es.py
+
+      - name: 6. Robô 3 - Exploração, Reservas, Contratos E&P e Oferta Permanente ES
+        id: robo3
+        if: ${{ github.event_name == 'schedule' || inputs.robo_alvo == 'todos' || inputs.robo_alvo == 'robo3_exploracao_contratos_es' }}
+        continue-on-error: true   # se este robô falhar, os outros continuam e os dados são publicados
+        run: |
+          if [ ! -f robo3_anp_exploracao_contratos_es.py ]; then
+            echo "::warning::robo3_anp_exploracao_contratos_es.py não existe no repositório; robô pulado."
+            exit 0
+          fi
+          python robo3_anp_exploracao_contratos_es.py
+
+      - name: 7. Robô 4 - Série Histórica de Preços de Combustíveis e GLP ES
+        id: robo4
+        if: ${{ github.event_name == 'schedule' || inputs.robo_alvo == 'todos' || inputs.robo_alvo == 'robo4_precos_combustiveis_es' }}
+        continue-on-error: true   # se este robô falhar, os outros continuam e os dados são publicados
+        run: |
+          if [ ! -f robo4_anp_precos_combustiveis_es.py ]; then
+            echo "::warning::robo4_anp_precos_combustiveis_es.py não existe no repositório; robô pulado."
+            exit 0
+          fi
+          python robo4_anp_precos_combustiveis_es.py
+
+      - name: 8. Robô 5 - Anuário do Petróleo Findes (Investimentos Confirmados ES)
+        id: robo5
+        if: ${{ github.event_name == 'schedule' || inputs.robo_alvo == 'todos' || inputs.robo_alvo == 'robo5_findes_petroleo' }}
+        continue-on-error: true   # se este robô falhar, os outros continuam e os dados são publicados
+        run: |
+          if [ ! -f robo5_findes_anuario_petroleo.py ]; then
+            echo "::warning::robo5_findes_anuario_petroleo.py não existe no repositório; robô pulado."
+            exit 0
+          fi
+          python robo5_findes_anuario_petroleo.py
+
+      - name: 9. Robô 7 - Cadastro de Postos de Combustíveis e Revendedores GLP ES
+        id: robo7
+        if: ${{ github.event_name == 'schedule' || inputs.robo_alvo == 'todos' || inputs.robo_alvo == 'robo7_revenda_postos_es' }}
+        continue-on-error: true   # se este robô falhar, os outros continuam e os dados são publicados
+        run: |
+          if [ ! -f robo7_anp_revenda_postos_es.py ]; then
+            echo "::warning::robo7_anp_revenda_postos_es.py não existe no repositório; robô pulado."
+            exit 0
+          fi
+          python robo7_anp_revenda_postos_es.py
+
+      - name: 10. Consolidar todos os datasets em JSON único
+        id: consolidar
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          if [ ! -f consolidar_petroleo_es.py ]; then
+            echo "consolidar_petroleo_es.py não existe no repositório; etapa pulada."
+            exit 0
+          fi
+          python consolidar_petroleo_es.py
+
+      - name: 11. Publicar dados atualizados no GitHub
+        if: ${{ !cancelled() }}
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ ! -d dados ]; then
+            echo "Pasta dados/ não existe, nada a commitar."
+            exit 0
+          fi
+
+          git add -A -- dados/
+          if git diff --staged --quiet; then
+            echo "Sem mudanças nos dados."
+            exit 0
+          fi
+
+          git commit -m "chore(petroleo-es): atualizar datasets dos robôs ANP/Findes [skip ci]"
+
+          # Outros robôs gravam no mesmo repositório: atualiza antes de enviar e tenta de novo se colidir
+          for i in 1 2 3 4 5; do
+            if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
+              echo "Push feito na tentativa $i."
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "Tentativa $i falhou, aguardando..."
+            sleep $((i * 5))
+          done
+
+          echo "::error::Não foi possível fazer push após 5 tentativas."
+          exit 1
+
+      - name: 12. Verificar falhas dos robôs
+        if: ${{ !cancelled() }}
+        env:
+          R_ROBO1: ${{ steps.robo1.outcome }}
+          R_ROBO2: ${{ steps.robo2.outcome }}
+          R_ROBO3: ${{ steps.robo3.outcome }}
+          R_ROBO4: ${{ steps.robo4.outcome }}
+          R_ROBO5: ${{ steps.robo5.outcome }}
+          R_ROBO7: ${{ steps.robo7.outcome }}
+          R_CONSOLIDAR: ${{ steps.consolidar.outcome }}
+        run: |
+          falhas=$(env | grep -E '^R_[A-Z0-9_]+=failure$' | cut -d= -f1 | sed 's/^R_//' | tr '\n' ' ')
+          if [ -n "$falhas" ]; then
+            echo "::error::Falharam: $falhas(os dados dos demais robôs foram publicados normalmente)"
+            exit 1
+          fi
+          echo "Todos os robôs terminaram sem erro."
