@@ -2,6 +2,7 @@ name: Atualizar Dados Petróleo e Gás ES (ANP + Findes + Consolidado)
 
 on:
   schedule:
+    # Quarta-feira, 11:30 UTC (08:30 em Brasília)
     - cron: '30 11 * * 3'
   workflow_dispatch:
     inputs:
@@ -18,9 +19,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: petroleo-gas-es
+  cancel-in-progress: false
+
 jobs:
   coletar-petroleo-gas-es:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: 1. Checkout do repositório
@@ -30,6 +36,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: 3. Instalar dependências
         run: |
@@ -38,14 +45,27 @@ jobs:
 
       - name: 4. Executar Coletor Completo Petróleo & Gás ES
         env:
-          MODO_EXECUCAO: ${{ github.event.inputs.modo_execucao || 'historico_completo' }}
+          MODO_EXECUCAO: ${{ inputs.modo_execucao || 'historico_completo' }}
+          PYTHONUNBUFFERED: '1'
         run: python coletor_petroleo_es_completo.py
 
       - name: 5. Publicar dados atualizados no GitHub
         run: |
-          mkdir -p dados
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
+
+          if [ ! -d dados ] || [ -z "$(ls -A dados)" ]; then
+            echo "Pasta dados/ vazia ou inexistente. Nada a publicar."
+            exit 0
+          fi
+
           git add -A dados/
-          git diff --quiet && git diff --staged --quiet || (git commit -m "chore(petroleo-es): atualizar dados ANP/Findes e consolidado" && git push)
-```
+
+          if git diff --staged --quiet; then
+            echo "Sem alterações nos dados."
+            exit 0
+          fi
+
+          git commit -m "chore(petroleo-es): atualizar dados ANP/Findes e consolidado"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
